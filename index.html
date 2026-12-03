@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>907 成績競賽管理系統</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';document.head.appendChild(s)"></script>
 <style>
 :root{--bg:#f3f5f2;--panel:#fff;--ink:#1d2a24;--muted:#66746c;--line:#d5dcd6;--accent:#1f6b4f;--ai:#fff;--warn:#a4551a;--bad:#a12b2b;--ok:#1f6b4f}
 @media (prefers-color-scheme:dark){:root{--bg:#151a17;--panel:#1e2521;--ink:#e4ebe6;--muted:#96a59c;--line:#34403a;--accent:#5cc79c;--ai:#0d1f17;--warn:#e0a066;--bad:#ee8a8a;--ok:#5cc79c}}
@@ -44,10 +43,11 @@ tbody tr:hover td{background:var(--hv)}
 .sticky th:nth-child(-n+2){z-index:3}
 main.wide{max-width:1700px}
 .tw.big{max-height:none}
-.tw.big table{font-size:1.12rem}
-.tw.big th,.tw.big td{padding:10px 18px}
-.tw.big th{white-space:normal;min-width:120px;line-height:1.35}
-.tw.big th:nth-child(-n+2){white-space:nowrap;min-width:0}
+.tw.big table{font-size:1.08rem}
+.tw.big th,.tw.big td{padding:9px 10px}
+.tw.big th{white-space:normal;min-width:76px;max-width:98px;font-size:.78rem;font-weight:600;line-height:1.3}
+.tw.big th:nth-child(-n+2){white-space:nowrap;min-width:0;max-width:none;font-size:.9rem}
+.tw.big tr.ge td{border-bottom:2px solid var(--ink)}
 label{cursor:pointer}
 .ponly{display:none}
 .pt{border-collapse:collapse;width:auto;margin:0 auto}
@@ -56,11 +56,12 @@ label{cursor:pointer}
 .cap{font-size:10pt;margin-bottom:2mm;color:#000}
 .po{border-collapse:collapse;width:100%}
 .po th,.po td{border:1px solid #888;padding:0 3px;font-size:var(--fs,9pt);height:var(--rh,5mm);line-height:1.1;text-align:right;color:#000;background:#fff;white-space:nowrap}
-.po th{text-align:center;white-space:normal;font-weight:600}
+.po th{text-align:center;white-space:normal;font-weight:600;font-size:calc(var(--fs,9pt)*.82)}
 .po th:nth-child(-n+2),.po td:nth-child(-n+2){text-align:left}
-.po tr.g td{border-top:1.5px solid #000}
+.po tr.ge td{border-bottom:2px solid #000}
 .pg{break-after:page;page-break-after:always}.pg:last-child{break-after:auto;page-break-after:auto}
-.pt tr.g td{border-top:2px solid #000}
+.pt tr.ge td,.pt td.gb{border-bottom:2px solid #000}
+.pt th.v{font-size:calc(var(--fs,9pt)*.85)}
 #ph{display:none}
 @media print{
 h1{display:none}
@@ -119,17 +120,17 @@ function go(k){CUR=k;$('main').className=k==='pub'||k==='comp'?'wide':'';nav(k);
 
 /* ================= 公開頁 ================= */
 let PUB=null,CUR='pub',compIdx=0;
-try{PUB=JSON.parse(sessionStorage.getItem('pub')||'null')}catch(_){}
-const dirty=()=>{PUB=null;sessionStorage.removeItem('pub')};
+try{PUB=JSON.parse(localStorage.getItem('pub2')||'null')}catch(_){}
+const dirty=()=>{PUB=null;try{localStorage.removeItem('pub2')}catch(_){}};
 async function withPub(k,draw){ // 先顯示快取、背景更新(stale-while-revalidate)
-  const fetchIt=async()=>{PUB=await api('getPublicData');try{sessionStorage.setItem('pub',JSON.stringify(PUB))}catch(_){}};
+  const fetchIt=async()=>{PUB=await api('getPublicData');try{localStorage.setItem('pub2',JSON.stringify(PUB))}catch(_){}};
   if(PUB){draw(true);fetchIt().then(()=>{if(CUR===k)draw(false)}).catch(()=>{})}
   else{V.innerHTML='<p class="mu">載入中…</p>';await fetchIt();draw(false)}
 }
 const tbar=(stale,extra)=>`<div class="bar noprint"><button id="rf">重新整理</button>${extra}<span class="mu">${stale?'更新中…':'已更新 '+new Date().toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit'})}</span></div>`;
 const bindRf=()=>{$('#rf').onclick=()=>{dirty();go(CUR)}};
-let SEL=null,SELDATE='',SELOPEN=false; // SEL=null 表示全部顯示
-const lab=e=>`${e.subject},${e.name}`.replace(',','，');
+let SEL=null,SELDATE='',SELOPEN=false,SELM=9,SELD=1; // SEL=null 表示全部顯示
+const lab=e=>`${e.subject}‧${e.name}`;
 const XL={scores:true,ranks:false,subj:true,comps:null}; // comps:null = 只含最新競賽
 const exL=e=>XL.subj?lab(e):e.name;
 const num=v=>String(Math.round(v*100)/100);
@@ -138,6 +139,7 @@ function compGroups(p){const g={};p.ranking.forEach(r=>(g[r.group]=g[r.group]||[
   return Object.keys(g).map(Number).sort((a,b)=>a-b).map(k=>({g:k,rows:g[k].sort((a,b)=>a.no-b.no)}))}
 const cellOf=(r,c)=>{const x=r.m&&r.m[c.i];return!x?null:x[1]===1?'缺考':x[0]};
 const hasM=p=>p.ranking.length&&p.ranking[0].m;
+const rkOf=(a,r)=>1+a.filter(x=>x.pts>r.pts).length; // 名次:同分並列、下一名從缺
 // ---- 列印範本(HTML)
 const PW=276,PH=184; // A4 橫向可用範圍(mm,邊界 8mm)
 const chunks=(a,n)=>{const o=[];for(let i=0;i<a.length;i+=n)o.push(a.slice(i,i+n));return o.length?o:[[]]};
@@ -159,7 +161,7 @@ function compTpl(p,sel,title){
   return pages.map((cs,pi)=>{const last=pi===pages.length-1;
     let t='<table class="pt"><thead><tr><th rowspan="2">組別</th><th rowspan="2">座號</th>'+cs.map(c=>`<th class="v">${esc(exL(c))}</th>`).join('')+(last?'<th rowspan="2">合計</th>':'')+'</tr><tr>'+cs.map(c=>`<th>${c.seq}</th>`).join('')+'</tr></thead><tbody>';
     gs.forEach(({g,rows})=>rows.forEach((r,k)=>{const tot=cols.reduce((s,c)=>{const x=cellOf(r,c);return s+(typeof x==='number'?x:0)},0);
-      t+=`<tr class="${k?'':'g'}">${k?'':`<td rowspan="${rows.length}">${g}</td>`}<td>${+r.no}</td>${cs.map(c=>`<td>${cellOf(r,c)??''}</td>`).join('')}${last?`<td><b>${tot}</b></td>`:''}</tr>`}));
+      t+=`<tr class="${k===rows.length-1?'ge':''}">${k?'':`<td class="gb" rowspan="${rows.length}">${g}</td>`}<td>${+r.no}</td>${cs.map(c=>`<td>${cellOf(r,c)??''}</td>`).join('')}${last?`<td><b>${tot}</b></td>`:''}</tr>`}));
     return pgWrap(title,pi,pages.length,t+'</tbody></table>',L.st)}).join('');
 }
 // ---- 原版版型:與網頁表格相同(座號、姓名、成績+名次),橫式、同頁放完全部座號,欄位多時分頁
@@ -172,20 +174,20 @@ function layO(labels,nRows,leadW,colW,perChars){
   return{per,st:`--rh:${rh.toFixed(2)}mm;--fs:${fs.toFixed(1)}pt`};
 }
 function scoreOrig(d,exs,title){ // exs 新→舊(與畫面相同)
-  const L=layO(exs.map(lab),d.students.length,34,19,6),pages=chunks(exs,L.per);
+  const L=layO(exs.map(lab),d.students.length,34,17,6),pages=chunks(exs,L.per);
   return pages.map((ex,pi)=>pgWrap(title,pi,pages.length,'<table class="po"><thead><tr><th>座號</th><th>姓名</th>'+ex.map(e=>`<th>${esc(lab(e))}</th>`).join('')+'</tr></thead><tbody>'
    +d.students.map((s,i)=>`<tr><td>${s.no}</td><td>${esc(s.name)}</td>`+ex.map(e=>{const r=e.res[i];return!r?'<td><small>未輸入</small></td>':r[0]==='缺考'?'<td>缺考</td>':`<td>${fmt(r[1])} <small>#${r[2]}</small></td>`}).join('')+'</tr>').join('')+'</tbody></table>',L.st)).join('');
 }
 function compOrig(p,title){
   const rk=[...p.ranking];let out='';
-  const rankPage=(i,n)=>pgWrap(title+'　個人累積積分排行',i,n,'<table class="po"><thead><tr><th>座號</th><th>姓名</th><th>組</th><th>積分</th><th>結果</th></tr></thead><tbody>'
-    +rk.map(r=>`<tr><td>${r.no}</td><td>${esc(r.name)}</td><td>${r.group}</td><td>${r.pts}</td><td>${esc(r.sel)}</td></tr>`).join('')+'</tbody></table>',layO(['x'],rk.length,0,1,1).st);
+  const rankPage=(i,n)=>pgWrap(title+'　個人累積積分排行',i,n,'<table class="po"><thead><tr><th>名次</th><th>座號</th><th>姓名</th><th>組</th><th>積分</th><th>結果</th></tr></thead><tbody>'
+    +rk.map(r=>`<tr><td>${rkOf(rk,r)}</td><td>${r.no}</td><td>${esc(r.name)}</td><td>${r.group}</td><td>${r.pts}</td><td>${esc(r.sel)}</td></tr>`).join('')+'</tbody></table>',layO(['x'],rk.length,0,1,1).st);
   if(!hasM(p))return rankPage(0,1);
   const cols=compCols(p,null).reverse(),rows=[...p.ranking].sort((a,b)=>a.group-b.group||a.no-b.no);
   if(!cols.length)return rankPage(0,1);
   const L=layO(cols.map(lab),rows.length,54,14,4),pages=chunks(cols,L.per),n=pages.length+1;
   out=pages.map((cs,pi)=>pgWrap(title+'　逐考試得分明細',pi,n,'<table class="po"><thead><tr><th>座號</th><th>姓名</th><th>組</th><th>累積積分</th>'+cs.map(c=>`<th>${esc(lab(c))}</th>`).join('')+'</tr></thead><tbody>'
-    +rows.map((r,k)=>`<tr class="${k&&rows[k-1].group===r.group?'':'g'}"><td>${r.no}</td><td>${esc(r.name)}</td><td>${r.group}</td><td><b>${r.pts}</b></td>`+cs.map(c=>{const x=r.m[c.i];return!x?'<td>—</td>':x[1]===1?'<td>缺考</td>':x[1]===2?'<td>0 分</td>':`<td><b>${x[0]}</b></td>`}).join('')+'</tr>').join('')+'</tbody></table>',L.st)).join('');
+    +rows.map((r,k)=>`<tr class="${k===rows.length-1||rows[k+1].group!==r.group?'ge':''}"><td>${r.no}</td><td>${esc(r.name)}</td><td>${r.group}</td><td><b>${r.pts}</b></td>`+cs.map(c=>{const x=r.m[c.i];return!x?'<td>—</td>':x[1]===1?'<td>缺考</td>':x[1]===2?'<td>0 分</td>':`<td><b>${x[0]}</b></td>`}).join('')+'</tr>').join('')+'</tbody></table>',L.st)).join('');
   return out+rankPage(pages.length,n);
 }
 // ---- Excel(ExcelJS:支援合併儲存格、直式標題、框線)
@@ -206,7 +208,7 @@ function mkSheet(wb,title,lead,cols,tail,rows,spans){
   for(let i=nl+nc+1;i<=all;i++)ws.getColumn(i).width=7;
   for(let c=1;c<=nl;c++)ws.mergeCells(1,c,2,c);
   for(let c=nl+nc+1;c<=all;c++)ws.mergeCells(1,c,2,c);
-  spans.forEach(([s,k])=>{if(k>1)ws.mergeCells(s+3,1,s+k+2,1);for(let c=1;c<=all;c++)ws.getCell(s+3,c).border={...bd,top:{style:'medium'}}});
+  spans.forEach(([s,k])=>{if(k>1)ws.mergeCells(s+3,1,s+k+2,1);for(let c=1;c<=all;c++)ws.getCell(s+k+2,c).border={...bd,bottom:{style:'medium'}}});
   return ws;
 }
 function compSheet(wb,p,sel){
@@ -217,8 +219,14 @@ function compSheet(wb,p,sel){
   const f=ws.getColumn(3).letter,l=ws.getColumn(2+cols.length).letter;
   rows.forEach((r,i)=>{ws.getCell(i+3,3+cols.length).value={formula:`SUM(${f}${i+3}:${l}${i+3})`,result:r.slice(2,2+cols.length).reduce((s,x)=>s+(typeof x==='number'?x:0),0)}});
 }
+function needExcel(){ // 只有按下載時才載入 Excel 函式庫(約 1MB),讓首頁開得更快
+  if(window.ExcelJS)return Promise.resolve();
+  const load=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.appendChild(s)});
+  return load('https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js').catch(()=>load('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'))
+    .catch(()=>{throw new Error('Excel 函式庫載入失敗(需要連網到 cdnjs 或 jsdelivr),請檢查網路後再試。')});
+}
 async function dlXlsx(d,exs,o,comps){ // exs 由早到晚
-  if(typeof ExcelJS==='undefined')throw new Error('Excel 函式庫沒載入(需要網路連到 cdnjs 或 jsdelivr),請檢查網路後重新整理頁面。');
+  await needExcel();
   const wb=new ExcelJS.Workbook(),sel=o.useSel?SEL:null,lead=['座號'],cl=exs.map(e=>({label:exL(e),no:e.seq}));
   if(o.scores&&exs.length)mkSheet(wb,'成績總表',lead,cl,[],d.students.map((s,i)=>[+s.no,...exs.map(e=>{const r=e.res[i];return!r?null:r[0]==='缺考'?'缺考':r[1]})]),[]);
   if(o.ranks&&exs.length)mkSheet(wb,'全班排名',lead,cl,[],d.students.map((s,i)=>[+s.no,...exs.map(e=>{const r=e.res[i];return r&&r[2]?r[2]:null})]),[]);
@@ -233,10 +241,10 @@ function vPub(){return withPub('pub',stale=>{const d=PUB;
   const ex=[...d.exams].reverse(),pick=()=>ex.filter(e=>!SEL||SEL.has(e.id)),cs=d.comps,cOn=c=>XL.comps?XL.comps.has(c.id):c===cs[cs.length-1];
   if(!ex.length){V.innerHTML=tbar(stale,'')+'<div class="card">尚無考試資料。</div>';bindRf();return}
   V.innerHTML=tbar(stale,'<button id="pr" class="primary">列印成績總表</button><button id="xl" class="primary">下載成績總表 Excel</button>'+PSSEL)
-   +`<div class="bar noprint"><label>日期起(含) <input type="date" id="sd" value="${SELDATE}"></label><button id="sdb">只顯示此日期之後</button><button id="sa">全部顯示</button><span class="mu" id="sc"></span></div>`
+   +`<div class="bar noprint"><label>某月某日之後(含) <select id="sm">${[...Array(12)].map((_,i)=>`<option value="${i+1}">${i+1} 月</option>`).join('')}</select><select id="sdd">${[...Array(31)].map((_,i)=>`<option value="${i+1}">${i+1} 日</option>`).join('')}</select></label><button id="smb">套用</button><label>或指定完整日期 <input type="date" id="sd" value="${SELDATE}"></label><button id="sdb">套用</button><button id="sa">全部顯示</button><span class="mu" id="sc"></span></div>`
    +`<details class="card noprint" id="selp" ${SELOPEN?'open':''}><summary>勾選要顯示、列印、下載的考試</summary><div class="grid2" style="margin-top:8px">`
    +ex.map(e=>`<label><input type="checkbox" data-id="${e.id}"> ${esc(e.date)}｜${esc(lab(e))}</label>`).join('')+'</div></details>'
-   +'<details class="card noprint" id="xop"><summary>Excel 下載內容(可多個工作表)</summary><div class="bar"><label><input type="checkbox" data-k="scores"> 成績總表</label><label><input type="checkbox" data-k="ranks"> 全班排名</label><label><input type="checkbox" data-k="subj"> 標題加註科目(科目,考試名稱)</label></div>'
+   +'<details class="card noprint" id="xop"><summary>Excel 下載內容(可多個工作表)</summary><div class="bar"><label><input type="checkbox" data-k="scores"> 成績總表</label><label><input type="checkbox" data-k="ranks"> 全班排名</label><label><input type="checkbox" data-k="subj"> 標題加註科目(科目‧考試名稱)</label></div>'
    +(cs.length?'<div class="bar"><span class="mu">競賽總表:</span>'+cs.map(c=>`<label><input type="checkbox" data-c="${c.id}"> ${esc(c.name)}</label>`).join('')+'</div>':'')
    +'<p class="mu">每個勾選項目是 Excel 內的一個工作表;競賽總表也會依上方勾選的考試範圍輸出。</p></details>'
    +'<div id="tbl" class="noprint"></div><div class="ponly" id="ptp"></div><p class="mu noprint">#為該次考試全班排名(同分並列、下一名從缺);缺考不顯示為 0 分。列印(A4 橫式,全部座號同一頁,考試太多時自動分成多頁)與下載 Excel 皆依目前顯示的考試。列印版型可選「原版」或「範本」;Excel 一律使用範本版面。</p>';
@@ -254,6 +262,10 @@ function vPub(){return withPub('pub',stale=>{const d=PUB;
   $('#selp').ontoggle=e=>{SELOPEN=e.target.open};
   $('#selp').onchange=e=>{if(!e.target.closest('input[data-id]'))return;SEL=new Set([...document.querySelectorAll('#selp input[data-id]')].filter(x=>x.checked).map(x=>x.dataset.id));draw()};
   $('#xop').onchange=e=>{const c=e.target;if(c.dataset.k)XL[c.dataset.k]=c.checked;else if(c.dataset.c)XL.comps=new Set([...document.querySelectorAll('#xop input[data-c]')].filter(x=>x.checked).map(x=>x.dataset.c))};
+  $('#sm').value=SELM;$('#sdd').value=SELD;$('#sm').onchange=e=>{SELM=+e.target.value};$('#sdd').onchange=e=>{SELD=+e.target.value};
+  $('#smb').onclick=()=>{ // 未指定年份:取「不晚於最新考試日期」的最近一次該月日
+    const last=ex.reduce((a,e)=>e.date>a?e.date:a,''),y=+last.slice(0,4);let c=`${y}-${pad(SELM)}-${pad(SELD)}`;if(c>last)c=`${y-1}-${pad(SELM)}-${pad(SELD)}`;
+    SELDATE=c;$('#sd').value=c;SEL=new Set(ex.filter(e=>e.date>=c).map(e=>e.id));say(`已選取 ${c} 起的考試(${SEL.size} 場)`,'ok');draw()};
   $('#sd').onchange=e=>{SELDATE=e.target.value};
   $('#sdb').onclick=()=>{if(!$('#sd').value)return say('請先選擇日期','warn');say('');SELDATE=$('#sd').value;SEL=new Set(ex.filter(e=>e.date>=SELDATE).map(e=>e.id));draw()};
   $('#sa').onclick=()=>{SEL=null;draw()};
@@ -266,7 +278,7 @@ function detailTable(p){ // 競賽逐考試得分明細表
   const cols=p.cols.map((c,i)=>({...c,i})).reverse(); // 新的考試在左
   const rows=[...p.ranking].sort((a,b)=>a.group-b.group||a.no-b.no);
   return'<div class="tw big sticky"><table><thead><tr><th>座號</th><th>姓名</th><th>組</th><th>累積積分</th>'+cols.map(c=>`<th>${esc(lab(c))}</th>`).join('')+'</tr></thead><tbody>'
-   +rows.map(r=>`<tr><td>${r.no}</td><td>${esc(r.name)}</td><td>${r.group}</td><td><b>${r.pts}</b></td>`+cols.map(c=>{const x=r.m[c.i];
+   +rows.map((r,k)=>`<tr class="${k===rows.length-1||rows[k+1].group!==r.group?'ge':''}"><td>${r.no}</td><td>${esc(r.name)}</td><td>${r.group}</td><td><b>${r.pts}</b></td>`+cols.map(c=>{const x=r.m[c.i];
       if(!x)return'<td>—</td>';if(x[1]===1)return'<td><span class="tag">缺考</span></td>';if(x[1]===2)return'<td class="mu">0 分</td>';
       return`<td><b>${x[0]}</b></td>`}).join('')+'</tr>').join('')+'</tbody></table></div><p class="mu">缺考與 0 分不得分;同組內同分並列、下一名從缺。</p>';
 }
@@ -278,8 +290,8 @@ function vComp(){return withPub('comp',stale=>{const cs=PUB.comps;
     $('#cb').innerHTML=(c.pending.length?`<div class="msg warn">以下考試成績尚未補齊,暫未計入:${esc(c.pending.join('、'))}</div>`:'')
     +`<p class="mu">已納入考試:${esc(c.exams.join('、')||'無')}${c.total!=null&&c.status==='已結算'?`｜入選共 ${c.total} 人`:''}</p>`
     +'<h2>競賽逐考試得分明細表</h2>'+detailTable(c)
-    +'<h2 style="margin-top:18px">個人累積積分排行</h2><div class="tw big"><table><tr><th>座號</th><th>姓名</th><th>組</th><th>積分</th><th>結果</th></tr>'
-    +c.ranking.map(r=>`<tr><td>${r.no}</td><td>${esc(r.name)}</td><td>${r.group}</td><td>${r.pts}</td><td class="sel">${esc(r.sel)}</td></tr>`).join('')+'</table></div>'};
+    +'<h2 style="margin-top:18px">個人累積積分排行</h2><div class="tw big"><table><tr><th>名次</th><th>座號</th><th>姓名</th><th>組</th><th>積分</th><th>結果</th></tr>'
+    +c.ranking.map(r=>`<tr><td>${rkOf(c.ranking,r)}</td><td>${r.no}</td><td>${esc(r.name)}</td><td>${r.group}</td><td>${r.pts}</td><td class="sel">${esc(r.sel)}</td></tr>`).join('')+'</table></div>'};
   $('#cs').onchange=e=>{compIdx=+e.target.value;draw()};draw();bindRf();bindPs();
   $('#sj').onchange=e=>{XL.subj=e.target.checked;draw()};
   $('#pr').onclick=()=>{const c=cs[compIdx];const T=`成績競賽總表:${c.name}(${c.status})`;$('#ptc').innerHTML=PSTYLE==='tpl'?compTpl(c,null,T):compOrig(c,T);doPrint('',true,true)};
@@ -299,7 +311,7 @@ function drawMe(){
   if(!m.hasPassword)h+=`<div class="bar mu noprint">${m.asked?'目前為免密碼模式(任何知道座號的人都能查看你的個人資料)。':'要為個人資料設定密碼嗎?'}<button id="sp">設定密碼</button>${m.asked?'':'<button id="np">不設定</button>'}</div>`;
   else h+='<p class="mu">已設定密碼。</p>';
   h+='<div class="bar noprint"><button id="pm" class="primary">列印個人成績單</button></div></div>';
-  h+='<div class="card"><h2>成績趨勢</h2><div class="bar noprint"><select id="ts"><option value="">全科</option>'+SUBJ.map(x=>`<option>${x}</option>`).join('')+'</select><span class="mu">缺考不列入;點選資料點查看詳細</span></div><h2 style="font-size:1rem">PR 值趨勢</h2><div id="c1"></div><h2 style="font-size:1rem">考試成績趨勢(原始分數)</h2><div id="c2"></div><div id="pt" class="mu">點選資料點查看詳細。</div><p class="mu">PR 值 = 該次考試有成績的同學中,成績低於你的百分比(同分以一半計)。成績圖的虛線為該次考試滿分。</p></div>';
+  h+='<div class="card"><h2>成績趨勢</h2><div class="bar noprint"><select id="ts"><option value="">全科</option>'+SUBJ.map(x=>`<option>${x}</option>`).join('')+'</select><span class="mu">缺考不列入;點選資料點查看詳細</span></div><h2 style="font-size:1rem">PR 值趨勢</h2><div id="c1"></div><h2 style="font-size:1rem">考試成績趨勢(原始分數)</h2><div id="c2"></div><div id="pt" class="mu">點選資料點查看詳細。</div><p class="mu">PR 值 = 該次考試有成績的同學中,成績低於你的百分比(同分以一半計)。成績圖的虛線為該次考試滿分。</p><p class="mu">得分率 = 你的成績 ÷ 該次考試滿分 × 100%,用來比較滿分不同的考試(例如 75 分、滿分 100 為 75%;18 分、滿分 20 為 90%)。下方表格的「得分率」欄與頂端的「全科平均得分率」都使用它;0 分會納入平均,缺考不列入。</p></div>';
   h+='<div class="tw"><table><tr><th>考試</th><th>科目</th><th>日期</th><th>成績/滿分</th><th>PR值</th><th>得分率</th><th>全班排名</th><th>上一名(分差)</th><th>下一名(分差)</th></tr>'
    +[...m.exams].reverse().map(e=>e.status==='缺考'?`<tr><td>${e.seq}. ${esc(e.name)}</td><td>${e.subject}</td><td>${esc(e.date)}</td><td colspan=6><span class="tag">缺考</span></td></tr>`
     :`<tr><td>${e.seq}. ${esc(e.name)}</td><td>${e.subject}</td><td>${esc(e.date)}</td><td>${fmt(e.score)}/${e.max}${e.status==='0分'?' <span class="tag">0分</span>':''}</td><td>${e.pr}</td><td>${(e.rate*100).toFixed(1)}%</td><td>#${e.rank}</td><td>${e.hi?fmt(e.hi.score)+' (+'+fmt(e.hi.diff)+')':'—'}</td><td>${e.lo?fmt(e.lo.score)+' (−'+fmt(e.lo.diff)+')':'—'}</td></tr>`).join('')+'</table></div>';
@@ -477,7 +489,7 @@ function tSettle(){
     $('#sr').innerHTML=(r.settled?'<div class="msg ok">此競賽已正式結算(快照不可變更)。</div>':'<div class="msg warn">這是預覽,尚未鎖定。</div>')
     +(p.pending.length?`<div class="msg bad">尚未補齊成績的考試:${esc(p.pending.join('、'))}(需補齊才能正式結算)</div>`:'')
     +`<p>納入考試:${esc(p.exams.join('、')||'無')}｜<b>入選總人數:${p.total}</b></p>`
-    +'<div class="grid2"><div class="tw"><table><tr><th>座號</th><th>姓名</th><th>組</th><th>積分</th><th>結果</th></tr>'+p.ranking.map(x=>`<tr><td>${x.no}</td><td>${esc(x.name)}</td><td>${x.group}</td><td>${x.pts}</td><td class="sel">${esc(x.sel)}</td></tr>`).join('')+'</table></div>'
+    +'<div class="grid2"><div class="tw"><table><tr><th>名次</th><th>座號</th><th>姓名</th><th>組</th><th>積分</th><th>結果</th></tr>'+p.ranking.map(x=>`<tr><td>${rkOf(p.ranking,x)}</td><td>${x.no}</td><td>${esc(x.name)}</td><td>${x.group}</td><td>${x.pts}</td><td class="sel">${esc(x.sel)}</td></tr>`).join('')+'</table></div>'
     +'<div>'
     +'<h2 style="margin-top:12px">缺考替代紀錄</h2><div class="tw"><table><tr><th>考試</th><th>缺考者</th><th>跳過</th><th>替代對象</th><th>替代分數</th></tr>'
     +(r.subs.map(s=>`<tr><td>${esc(s.exam)}</td><td>${esc(s.absent)}</td><td>${esc(s.skipped.join('、')||'—')}</td><td>${esc(s.sub)}</td><td>${fmt(s.score)}</td></tr>`).join('')||'<tr><td colspan=5>無</td></tr>')+'</table></div></div></div>'
@@ -490,7 +502,8 @@ function tSettle(){
 
 /* --- 備份 --- */
 function tBackup(){
-  box().innerHTML='<div class="card"><h2>匯出資料庫備份</h2><p class="mu">匯出「資料庫」工作表全部資料(JSON,含欄位版本資訊)。</p><button class="primary" id="bk">下載備份</button></div>';
+  box().innerHTML='<div class="card"><h2>匯出資料庫備份</h2><p class="mu">匯出資料庫全部工作表(JSON,含欄位版本資訊)。</p><button class="primary" id="bk">下載備份</button></div><div class="card"><h2>重新載入資料</h2><p class="mu">系統會快取資料以加快載入。從網頁操作時會自動更新;若你直接在試算表手動改過資料,按此鈕讓網頁立刻讀到最新內容。</p><button id="rc">重新載入資料</button></div>';
+  $('#rc').onclick=()=>run(async()=>{await api('refreshCache');dirty();say('已清除快取,下次開啟會讀取最新資料。','ok')});
   $('#bk').onclick=()=>run(async()=>{const d=await api('exportBackup'),a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob([JSON.stringify(d)],{type:'application/json'}));a.download='907備份_'+new Date().toISOString().slice(0,16).replace(/[-:T]/g,'')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)});
 }
