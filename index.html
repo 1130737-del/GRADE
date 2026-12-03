@@ -51,17 +51,17 @@ main.wide{max-width:1700px}
 label{cursor:pointer}
 .ponly{display:none}
 .pt{border-collapse:collapse;width:auto;margin:0 auto}
-.pt th,.pt td{border:1px solid #000;padding:0 2px;text-align:center;font-size:var(--fs,9pt);height:var(--rh,4.5mm);line-height:1.05;color:#000;background:#fff}
-.pt th.v{writing-mode:vertical-rl;text-orientation:upright;white-space:normal;overflow-wrap:anywhere;height:var(--hh,40mm);padding:1mm 0;vertical-align:top;line-height:1.1}
+.pt th,.pt td{white-space:nowrap;border:1px solid #000;padding:0 1px;text-align:center;font-size:var(--fs,9pt);height:var(--rh,4.5mm);line-height:1.05;color:#000;background:#fff}
+.pt th.v,.po th.v{writing-mode:vertical-rl;text-orientation:upright;white-space:normal;overflow-wrap:anywhere;height:var(--hh,40mm);padding:1mm 0;vertical-align:top;line-height:1.1}
 .cap{font-size:10pt;margin-bottom:2mm;color:#000}
-.po{border-collapse:collapse;width:100%}
-.po th,.po td{border:1px solid #888;padding:0 3px;font-size:var(--fs,9pt);height:var(--rh,5mm);line-height:1.1;text-align:right;color:#000;background:#fff;white-space:nowrap}
+.po{border-collapse:collapse;width:auto;margin:0 auto}
+.po th,.po td{border:1px solid #888;padding:0 1.2px;font-size:var(--fs,9pt);height:var(--rh,5mm);line-height:1.1;text-align:center;color:#000;background:#fff;white-space:nowrap}
 .po th{text-align:center;white-space:normal;font-weight:600;font-size:calc(var(--fs,9pt)*.82)}
-.po th:nth-child(-n+2),.po td:nth-child(-n+2){text-align:left}
+.po .l{text-align:left;padding:0 3px}
 .po tr.ge td{border-bottom:2px solid #000}
 .pg{break-after:page;page-break-after:always}.pg:last-child{break-after:auto;page-break-after:auto}
 .pt tr.ge td,.pt td.gb{border-bottom:2px solid #000}
-.pt th.v{font-size:calc(var(--fs,9pt)*.85)}
+.pt th.v,.po th.v{font-size:calc(var(--fs,9pt)*.85)}
 #ph{display:none}
 @media print{
 h1{display:none}
@@ -142,52 +142,54 @@ const hasM=p=>p.ranking.length&&p.ranking[0].m;
 const rkOf=(a,r)=>1+a.filter(x=>x.pts>r.pts).length; // 名次:同分並列、下一名從缺
 // ---- 列印範本(HTML)
 const PW=276,PH=184; // A4 橫向可用範圍(mm,邊界 8mm)
-const chunks=(a,n)=>{const o=[];for(let i=0;i<a.length;i+=n)o.push(a.slice(i,i+n));return o.length?o:[[]]};
-function lay(labels,nRows,leadW,tailW){ // 依列數與標題長度算列高,讓全部座號在同一頁;欄位放不下就分頁
-  const hh=Math.min(46,Math.max(2,...labels.map(l=>[...l].length))*3.2+3),
-    rh=Math.max(3.3,Math.min(5.6,(PH-12-hh-5)/nRows)),fs=Math.max(6.5,Math.min(10,rh*1.8)),per=Math.max(1,Math.floor((PW-leadW-tailW)/9.5));
-  return{per,st:`--rh:${rh.toFixed(2)}mm;--fs:${fs.toFixed(1)}pt;--hh:${hh.toFixed(1)}mm`};
+const EM=2.9; // 約 8pt 一個全形字寬(mm)
+const tw=s=>[...String(s)].reduce((a,c)=>a+(c.charCodeAt(0)<128?0.55:1),0)*EM+1.7; // 文字寬度估計(mm,含內距)
+function chunkBy(items,widths,avail){const o=[];let cur=[],w=0;items.forEach((it,i)=>{if(cur.length&&w+widths[i]>avail){o.push(cur);cur=[];w=0}cur.push(it);w+=widths[i]});if(cur.length||!o.length)o.push(cur);return o}
+function lay(labels,nRows){ // 依列數與標題長度算列高,讓全部座號在同一頁
+  const hh=Math.min(50,Math.max(2,...labels.map(l=>[...l].length))*3+3),rh=Math.max(3.3,Math.min(5.6,(PH-12-hh-5)/nRows)),fs=Math.max(6.5,Math.min(10,rh*1.8));
+  return{st:`--rh:${rh.toFixed(2)}mm;--fs:${fs.toFixed(1)}pt;--hh:${hh.toFixed(1)}mm`};
 }
 const pgWrap=(title,i,n,t,st)=>`<div class="pg" style="${st}"><div class="cap">${esc(title)}${n>1?`　第 ${i+1} / ${n} 頁`:''}　<small>${new Date().toLocaleString('zh-TW')}</small></div>${t}</div>`;
-function scoreTpl(d,exs,title){ // exs 由早到晚
-  const L=lay(exs.map(exL),d.students.length,11,0),pages=chunks(exs,L.per);
+const colW=(texts)=>Math.max(5.2,...texts.map(tw)); // 欄寬 = 該欄最寬的數字(最小容納一行直式標題)
+// ---- 成績總表
+const scCell=(e,i)=>{const r=e.res[i];return!r?'':r[0]==='缺考'?'缺考':num(r[1])};
+function scoreTpl(d,exs,title){ // 範本:exs 由早到晚;標題直式、下方列考試編號
+  const ws=exs.map(e=>colW(d.students.map((s,i)=>scCell(e,i)))),L=lay(exs.map(exL),d.students.length),pages=chunkBy(exs,ws,PW-tw('座號')-3);
   return pages.map((ex,pi)=>pgWrap(title,pi,pages.length,'<table class="pt"><thead><tr><th rowspan="2">座號</th>'+ex.map(e=>`<th class="v">${esc(exL(e))}</th>`).join('')+'</tr><tr>'+ex.map(e=>`<th>${e.seq}</th>`).join('')+'</tr></thead><tbody>'
-   +d.students.map(s=>{const i=d.students.indexOf(s);return`<tr><td>${+s.no}</td>`+ex.map(e=>{const r=e.res[i];return`<td>${!r?'':r[0]==='缺考'?'缺考':num(r[1])}</td>`}).join('')+'</tr>'}).join('')+'</tbody></table>',L.st)).join('');
+   +d.students.map((s,i)=>`<tr><td>${+s.no}</td>`+ex.map(e=>`<td>${scCell(e,i)}</td>`).join('')+'</tr>').join('')+'</tbody></table>',L.st)).join('');
 }
+function scoreOrig(d,exs,title){ // 原版:座號、姓名;exs 新→舊(與畫面相同)
+  const ws=exs.map(e=>colW(d.students.map((s,i)=>scCell(e,i)))),lead=tw('座號')+Math.max(tw('姓名'),...d.students.map(s=>tw(s.name))),L=lay(exs.map(lab),d.students.length),pages=chunkBy(exs,ws,PW-lead-3);
+  return pages.map((ex,pi)=>pgWrap(title,pi,pages.length,'<table class="po"><thead><tr><th>座號</th><th class="l">姓名</th>'+ex.map(e=>`<th class="v">${esc(lab(e))}</th>`).join('')+'</tr></thead><tbody>'
+   +d.students.map((s,i)=>`<tr><td>${s.no}</td><td class="l">${esc(s.name)}</td>`+ex.map(e=>`<td>${scCell(e,i)}</td>`).join('')+'</tr>').join('')+'</tbody></table>',L.st)).join('');
+}
+// ---- 競賽總表
 function compTpl(p,sel,title){
   if(!hasM(p))return'<p class="cap">此競賽為舊版結算,沒有逐考試得分明細。</p>';
   const cols=compCols(p,sel);if(!cols.length)return'<p class="cap">沒有可列印的考試。</p>';
-  const gs=compGroups(p),L=lay(cols.map(exL),p.ranking.length,22,12),pages=chunks(cols,L.per);
+  const gs=compGroups(p),ws=cols.map(c=>colW(p.ranking.map(r=>String(cellOf(r,c)??'')))),L=lay(cols.map(exL),p.ranking.length),pages=chunkBy(cols,ws,PW-tw('組別')-tw('座號')-tw('合計')-4);
   return pages.map((cs,pi)=>{const last=pi===pages.length-1;
     let t='<table class="pt"><thead><tr><th rowspan="2">組別</th><th rowspan="2">座號</th>'+cs.map(c=>`<th class="v">${esc(exL(c))}</th>`).join('')+(last?'<th rowspan="2">合計</th>':'')+'</tr><tr>'+cs.map(c=>`<th>${c.seq}</th>`).join('')+'</tr></thead><tbody>';
     gs.forEach(({g,rows})=>rows.forEach((r,k)=>{const tot=cols.reduce((s,c)=>{const x=cellOf(r,c);return s+(typeof x==='number'?x:0)},0);
       t+=`<tr class="${k===rows.length-1?'ge':''}">${k?'':`<td class="gb" rowspan="${rows.length}">${g}</td>`}<td>${+r.no}</td>${cs.map(c=>`<td>${cellOf(r,c)??''}</td>`).join('')}${last?`<td><b>${tot}</b></td>`:''}</tr>`}));
     return pgWrap(title,pi,pages.length,t+'</tbody></table>',L.st)}).join('');
 }
-// ---- 原版版型:與網頁表格相同(座號、姓名、成績+名次),橫式、同頁放完全部座號,欄位多時分頁
+// ---- 列印版型選擇
 let PSTYLE='orig';try{PSTYLE=localStorage.getItem('ps')||'orig'}catch(_){}
 const PSSEL='<label>列印版型 <select id="ps"><option value="orig">原版(同網頁表格)</option><option value="tpl">範本(直式標題+編號)</option></select></label>';
 const bindPs=()=>{$('#ps').value=PSTYLE;$('#ps').onchange=e=>{PSTYLE=e.target.value;try{localStorage.setItem('ps',PSTYLE)}catch(_){}}};
-function layO(labels,nRows,leadW,colW,perChars){
-  const lines=Math.min(4,Math.max(1,...labels.map(l=>Math.ceil([...l].length/perChars)))),hh=lines*3.8+2,
-    rh=Math.max(3.3,Math.min(6.5,(PH-12-hh)/nRows)),fs=Math.max(6.5,Math.min(10,rh*1.8)),per=Math.max(1,Math.floor((PW-leadW)/colW));
-  return{per,st:`--rh:${rh.toFixed(2)}mm;--fs:${fs.toFixed(1)}pt`};
-}
-function scoreOrig(d,exs,title){ // exs 新→舊(與畫面相同)
-  const L=layO(exs.map(lab),d.students.length,34,17,6),pages=chunks(exs,L.per);
-  return pages.map((ex,pi)=>pgWrap(title,pi,pages.length,'<table class="po"><thead><tr><th>座號</th><th>姓名</th>'+ex.map(e=>`<th>${esc(lab(e))}</th>`).join('')+'</tr></thead><tbody>'
-   +d.students.map((s,i)=>`<tr><td>${s.no}</td><td>${esc(s.name)}</td>`+ex.map(e=>{const r=e.res[i];return!r?'<td><small>未輸入</small></td>':r[0]==='缺考'?'<td>缺考</td>':`<td>${fmt(r[1])} <small>#${r[2]}</small></td>`}).join('')+'</tr>').join('')+'</tbody></table>',L.st)).join('');
-}
 function compOrig(p,title){
-  const rk=[...p.ranking];let out='';
-  const rankPage=(i,n)=>pgWrap(title+'　個人累積積分排行',i,n,'<table class="po"><thead><tr><th>名次</th><th>座號</th><th>姓名</th><th>組</th><th>積分</th><th>結果</th></tr></thead><tbody>'
-    +rk.map(r=>`<tr><td>${rkOf(rk,r)}</td><td>${r.no}</td><td>${esc(r.name)}</td><td>${r.group}</td><td>${r.pts}</td><td>${esc(r.sel)}</td></tr>`).join('')+'</tbody></table>',layO(['x'],rk.length,0,1,1).st);
+  const rk=[...p.ranking];
+  const rankPage=(i,n)=>pgWrap(title+'　個人累積積分排行',i,n,'<table class="po"><thead><tr><th>名次</th><th>座號</th><th class="l">姓名</th><th>組</th><th>積分</th><th>結果</th></tr></thead><tbody>'
+    +rk.map(r=>`<tr><td>${rkOf(rk,r)}</td><td>${r.no}</td><td class="l">${esc(r.name)}</td><td>${r.group}</td><td>${r.pts}</td><td class="l">${esc(r.sel)}</td></tr>`).join('')+'</tbody></table>',lay(['x'],rk.length).st);
   if(!hasM(p))return rankPage(0,1);
   const cols=compCols(p,null).reverse(),rows=[...p.ranking].sort((a,b)=>a.group-b.group||a.no-b.no);
   if(!cols.length)return rankPage(0,1);
-  const L=layO(cols.map(lab),rows.length,54,14,4),pages=chunks(cols,L.per),n=pages.length+1;
-  out=pages.map((cs,pi)=>pgWrap(title+'　逐考試得分明細',pi,n,'<table class="po"><thead><tr><th>座號</th><th>姓名</th><th>組</th><th>累積積分</th>'+cs.map(c=>`<th>${esc(lab(c))}</th>`).join('')+'</tr></thead><tbody>'
-    +rows.map((r,k)=>`<tr class="${k===rows.length-1||rows[k+1].group!==r.group?'ge':''}"><td>${r.no}</td><td>${esc(r.name)}</td><td>${r.group}</td><td><b>${r.pts}</b></td>`+cs.map(c=>{const x=r.m[c.i];return!x?'<td>—</td>':x[1]===1?'<td>缺考</td>':x[1]===2?'<td>0 分</td>':`<td><b>${x[0]}</b></td>`}).join('')+'</tr>').join('')+'</tbody></table>',L.st)).join('');
+  const txt=(r,c)=>{const x=r.m[c.i];return!x?'—':x[1]===1?'缺考':x[1]===2?'0':String(x[0])},
+    ws=cols.map(c=>colW(rows.map(r=>txt(r,c)))),lead=tw('座號')+Math.max(tw('姓名'),...rows.map(r=>tw(r.name)))+tw('組')+Math.max(tw('累積積分'),...rows.map(r=>tw(String(r.pts)))),
+    L=lay(cols.map(lab),rows.length),pages=chunkBy(cols,ws,PW-lead-3),n=pages.length+1;
+  const out=pages.map((cs,pi)=>pgWrap(title+'　逐考試得分明細',pi,n,'<table class="po"><thead><tr><th>座號</th><th class="l">姓名</th><th>組</th><th>累積積分</th>'+cs.map(c=>`<th class="v">${esc(lab(c))}</th>`).join('')+'</tr></thead><tbody>'
+    +rows.map((r,k)=>`<tr class="${k===rows.length-1||rows[k+1].group!==r.group?'ge':''}"><td>${r.no}</td><td class="l">${esc(r.name)}</td><td>${r.group}</td><td><b>${r.pts}</b></td>`+cs.map(c=>`<td>${txt(r,c)}</td>`).join('')+'</tr>').join('')+'</tbody></table>',L.st)).join('');
   return out+rankPage(pages.length,n);
 }
 // ---- Excel(ExcelJS:支援合併儲存格、直式標題、框線)
