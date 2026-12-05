@@ -82,6 +82,7 @@ th,td{position:static!important;padding:3px 6px;white-space:normal}
 <main>
 <h1>907 成績競賽管理系統</h1>
 <nav id="nav"></nav>
+<div id="tmr" class="msg warn noprint" hidden></div>
 <div id="ph"></div>
 <div id="msg" class="msg" hidden></div>
 <div id="view"></div>
@@ -109,7 +110,7 @@ let TOKEN=sessionStorage.getItem('tk')||'',TD=null,TT='students',ME=null;
 
 async function api(action,p={}){
   const r=await fetch(API,{method:'POST',body:JSON.stringify({action,token:TOKEN,...p})}); // 不加 Content-Type,避免 CORS 預檢
-  const j=await r.json(); if(!j.ok)throw new Error(j.error); return j.data;
+  const j=await r.json(); if(!j.ok){const m=/^MAINTENANCE:(\d+)/.exec(j.error||'');if(m){maint(+m[1]);throw new Error('MAINT')}throw new Error(j.error)} return j.data;
 }
 function say(t,k){const m=$('#msg');m.textContent=t||'';m.className='msg '+(k||'');m.hidden=!t}
 let pend=0;
@@ -118,10 +119,36 @@ function doPrint(title,_l,noHead){$('#ph').innerHTML=noHead?'':`<h2 style="margi
 async function run(fn){
   busy(true);
   try{say('');return await fn()}
-  catch(e){if(e.message==='登入已過期'){TOKEN='';sessionStorage.removeItem('tk');say('登入已過期,請重新登入','warn');return tLogin()}
+  catch(e){if(e.message==='MAINT')return;if(e.message==='登入已過期'){clearSess();say('登入已過期,請重新登入','warn');return tLogin()}
     say(e.message,'bad')}
   finally{busy(false)}
 }
+
+/* ================= 教師登入期間:維護中畫面與 30 分鐘計時 ================= */
+const fmtMS=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+let TX=+sessionStorage.getItem('tx')||0,TI=null; // TX = 教師登入到期時間(毫秒)
+function setSess(tok,remain){TOKEN=tok;TX=Date.now()+(remain||1800)*1000;sessionStorage.setItem('tk',tok);sessionStorage.setItem('tx',TX);startTmr()}
+function clearSess(){TOKEN='';TX=0;sessionStorage.removeItem('tk');sessionStorage.removeItem('tx');startTmr()}
+function startTmr(){
+  clearInterval(TI);const el=$('#tmr');if(!TOKEN){el.hidden=true;return}
+  const t=()=>{const s=Math.max(0,Math.floor((TX-Date.now())/1000));
+    if(s<=0){clearSess();TD=null;say('教師登入已滿 30 分鐘,已自動登出。','warn');if(CUR==='t')tLogin();return}
+    el.hidden=false;el.className='msg noprint '+(s<300?'bad':'warn');
+    el.textContent=`教師登入剩餘時間 ${fmtMS(s)}(30 分鐘 − 已登入 ${fmtMS(1800-s)});時間到將自動登出,期間其他人只會看到「維護中」。`};
+  t();TI=setInterval(t,1000)}
+let MT=null,MX=0;
+function maint(left){ // 另一台電腦的教師登入中:顯示維護中並倒數;教師登出或逾時後自動恢復
+  MX=Date.now()+left*1000; if(MT)return;
+  if(TOKEN)clearSess(); $('#nav').hidden=true;
+  const draw=()=>{const s=Math.max(0,Math.ceil((MX-Date.now())/1000));
+    if(!$('#mtc'))V.innerHTML=`<div class="card" style="text-align:center;padding:40px 14px"><h2>對不起!網頁維護中</h2><p id="mtc"></p><p class="mu">教師登入期間暫停使用(最長 30 分鐘),時間到或教師登出後會自動恢復。</p><p class="mu"><a href="#" id="mtl">我是教師,重新登入</a></p><div id="mtf"></div></div>`,bindMaintLogin();
+    $('#mtc').innerHTML=s>0?`請 <b>${Math.floor(s/60)}</b> 分 <b>${s%60}</b> 秒後再試一次`:'正在確認是否已恢復…'};
+  const done=()=>{clearInterval(MT.tick);clearInterval(MT.poll);MT=null;$('#nav').hidden=false;dirty();go(CUR)};
+  MT={tick:setInterval(draw,1000),poll:setInterval(async()=>{try{await api('status');done()}catch(e){}},8000),done};
+  draw()}
+function bindMaintLogin(){const a=$('#mtl');if(!a)return;
+  a.onclick=e=>{e.preventDefault();$('#mtf').innerHTML='<div class="bar" style="justify-content:center"><input id="mtp" type="password" placeholder="教師密碼"><button class="primary" id="mtg">登入</button></div>';
+    $('#mtg').onclick=async()=>{try{const r=await api('teacherLogin',{password:$('#mtp').value});setSess(r.token,r.remain);MT.done();CUR='t';go('t')}catch(e){say(e.message,'bad')}}}}
 const NAV=[['pub','成績總表'],['mid','段考成績'],['comp','競賽排行'],['me','個人查詢'],['t','教師管理']];
 function nav(k){
   $('#nav').innerHTML=NAV.map(([a,b])=>`<button class="${a===k?'on':''}" data-k="${a}">${b}</button>`).join('');
@@ -344,12 +371,40 @@ function drawMe(){
     :`<tr><td>${e.seq}. ${esc(e.name)}</td><td>${e.subject}</td><td>${esc(e.date)}</td><td>${fmt(e.score)}/${e.max}${e.status==='0分'?' <span class="tag">0分</span>':''}</td><td>${e.pr}</td><td>${(e.rate*100).toFixed(1)}%</td><td>#${e.rank}</td><td>${e.hi?fmt(e.hi.score)+' (+'+fmt(e.hi.diff)+')':'—'}</td><td>${e.lo?fmt(e.lo.score)+' (−'+fmt(e.lo.diff)+')':'—'}</td></tr>`).join('')+'</table></div>';
   h+='<div class="grid2"><div class="card"><h2>各科平均與排名</h2>'+(m.subj.map(x=>`<div>${x.subject}:${(x.avg*100).toFixed(1)}%(第 ${x.rank}/${x.n} 名)</div>`).join('')||'—')+'</div>'
    +'<div class="card"><h2>競賽積分</h2>'+(m.comps.map(c=>`<div>${esc(c.name)}(${c.status}):個人 <b>${c.pts}</b> 分|第 ${c.group??'—'} 組 <span class="sel">${esc(c.sel)}</span></div>`).join('')||'—')+'</div></div>';
+  h+=midCard();
   $('#me').innerHTML=h;
+  if($('#mq')){$('#mq').onchange=drawMid;drawMid()}
   $('#pm').onclick=()=>doPrint(`${s.no} ${s.name} 個人成績單`,false);
   if($('#sp'))$('#sp').onclick=()=>run(async()=>{const p=prompt('請輸入新密碼(至少 4 字元)');if(!p)return;await api('setStudentPassword',{no:s.no,password:p,old:$('#pw').value});say('密碼已設定,下次請輸入座號與密碼。','ok');ME.hasPassword=true;ME.asked=true;drawMe()});
   if($('#np'))$('#np').onclick=()=>run(async()=>{await api('setStudentPassword',{no:s.no,skip:true});ME.asked=true;drawMe()});
   $('#ts').onchange=chart;chart();
 }
+
+/* --- 個人查詢:段考成績與小考相關係數 --- */
+const rLabel=r=>{if(r==null)return'資料不足,無法計算';const a=Math.abs(r);return a<.2?'幾乎無相關':(a>=.7?'高度':a>=.4?'中度':'低度')+(r>0?'正相關':'負相關')};
+function midCard(){const L=ME.mids||[];if(!L.length)return'';
+  return'<div class="card"><h2>段考成績與小考相關係數</h2><div class="bar noprint"><select id="mq">'+L.map((m,i)=>`<option value="${i}">${esc(m.date)}｜${esc(m.name)}</option>`).join('')+'</select></div><div id="mqb"></div></div>'}
+function scat(m){
+  const all=m.pts.concat(m.me?[m.me]:[]);if(!all.length)return'';
+  const W=360,H=300,P=42,vs=all.flat(),lo=Math.max(0,Math.floor(Math.min(...vs)/10)*10-10),hi=Math.min(100,Math.ceil(Math.max(...vs)/10)*10+10);
+  const x=v=>P+(v-lo)/(hi-lo)*(W-2*P),y=v=>H-P-(v-lo)/(hi-lo)*(H-2*P);
+  let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:420px">`;
+  for(let k=0;k<=4;k++){const v=lo+(hi-lo)*k/4;s+=`<line x1="${P}" x2="${W-P}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="4" y="${y(v)+4}">${Math.round(v)}</text><text x="${x(v)}" y="${H-P+16}" text-anchor="middle">${Math.round(v)}</text>`}
+  s+=`<line x1="${x(lo)}" y1="${y(lo)}" x2="${x(hi)}" y2="${y(hi)}" stroke="var(--line)" stroke-width="2" stroke-dasharray="2 4"/>`;
+  m.pts.forEach(p=>s+=`<circle cx="${x(p[0])}" cy="${y(p[1])}" r="4" fill="var(--muted)" opacity=".45"/>`);
+  if(m.me)s+=`<circle cx="${x(m.me[0])}" cy="${y(m.me[1])}" r="7" fill="var(--warn)"><title>你:小考 ${m.me[0]}%、段考 ${m.me[1]}%</title></circle>`;
+  return s+`<text x="${W/2}" y="${H-6}" text-anchor="middle">小考平均得分率 %</text><text x="12" y="14">段考平均得分率 %</text></svg><small class="mu">灰點:同學(匿名);橘點:你;虛線:段考 = 小考。</small>`}
+function drawMid(){
+  const m=ME.mids[+$('#mq').value],f=v=>v==null?'—':num(v)+'%',rr=m.corr.r,sr=m.subjR.r;
+  let h=`<p class="mu">${esc(m.name)}｜${esc(m.date)}｜各科滿分 ${m.max}</p>`
+   +`<p>總分 <b>${m.total==null?'—':num(m.total)}</b>｜平均 <b>${m.avg==null?'—':num(m.avg)}</b>｜班排 <b>${m.rank==null?'—':m.rank+' / '+m.n}</b></p>`
+   +'<div class="tw"><table><tr><th>科目</th><th>段考成績</th><th>段考得分率</th><th>段考前小考平均得分率</th><th>段考 − 小考</th></tr>'
+   +m.subjects.map((sj,i)=>{const q=m.subj[i],raw=m.v[i];
+      return`<tr><td>${sj}</td><td>${raw==null?'—':raw==='缺考'?'<span class="tag">缺考</span>':raw}</td><td>${f(q.mid)}</td><td>${f(q.quiz)}</td><td>${q.mid!=null&&q.quiz!=null?(q.mid-q.quiz>=0?'+':'−')+num(Math.abs(q.mid-q.quiz))+'%':'—'}</td></tr>`}).join('')+'</table></div>'
+   +`<div class="grid2" style="margin-top:10px"><div class="card"><h2 style="font-size:1rem">全班:小考 vs 段考</h2><p>Pearson r = <b>${rr==null?'—':rr.toFixed(3)}</b>(${m.corr.n} 人)</p><p class="mu">${rLabel(rr)}</p>${scat(m)}</div>`
+   +`<div class="card"><h2 style="font-size:1rem">你自己:各科小考 vs 段考</h2><p>Pearson r = <b>${sr==null?'—':sr.toFixed(3)}</b>(${m.subjR.n} 科)</p><p class="mu">${rLabel(sr)}${m.subjR.n>0&&m.subjR.n<5?'(科目數少,僅供參考)':''}</p></div></div>`
+   +'<p class="mu">小考 = 該段考日期之前、各次考試的得分率平均(缺考不計);段考得分率 = 成績 ÷ 各科滿分。r 介於 −1 到 1,越接近 1 表示小考高的人段考也高;至少需 3 筆資料。相關不代表因果。</p>';
+  $('#mqb').innerHTML=h}
 function chart(){
   const sj=$('#ts').value,L=ME.exams.filter(e=>e.score!=null&&(!sj||e.subject===sj));
   if(!L.length){$('#c1').innerHTML=$('#c2').innerHTML='<p class="mu">沒有資料</p>';return}
@@ -377,12 +432,12 @@ function chart(){
 function tLogin(){
   nav('t');
   V.innerHTML='<div class="card"><h2>教師登入</h2><div class="bar"><input id="tp" type="password" placeholder="教師密碼" autocomplete="current-password"><button class="primary" id="tg">登入</button></div></div>';
-  $('#tg').onclick=()=>run(async()=>{try{const r=await api('teacherLogin',{password:$('#tp').value});TOKEN=r.token;sessionStorage.setItem('tk',TOKEN);reload()}
+  $('#tg').onclick=()=>run(async()=>{try{const r=await api('teacherLogin',{password:$('#tp').value});setSess(r.token,r.remain);reload()}
     catch(e){if(e.message==='NEED_SETUP')return tSetup();throw e}});
 }
 function tSetup(){
   V.innerHTML='<div class="card"><h2>首次使用:設定教師共用密碼</h2><div class="bar"><input id="tp" type="password" placeholder="至少 6 字元"><button class="primary" id="tg">設定並登入</button></div></div>';
-  $('#tg').onclick=()=>run(async()=>{const r=await api('setupTeacher',{password:$('#tp').value});TOKEN=r.token;sessionStorage.setItem('tk',TOKEN);reload()});
+  $('#tg').onclick=()=>run(async()=>{const r=await api('setupTeacher',{password:$('#tp').value});setSess(r.token,r.remain);reload()});
 }
 const TABS=[['students','學生'],['exams','考試'],['scores','成績輸入'],['mid','段考匯入'],['comps','競賽/分組'],['settle','結算'],['backup','備份']];
 const reload=()=>{dirty();return tView(true)};
@@ -391,7 +446,7 @@ async function tView(refetch){
   if(!TD||refetch)TD=await api('getTeacherData');
   V.innerHTML='<div class="bar" id="tt">'+TABS.map(([a,b])=>`<button class="${a===TT?'on':''}" data-t="${a}">${b}</button>`).join('')+'<button id="lo" style="margin-left:auto">登出</button></div><div id="tb"></div>';
   $('#tt').onclick=e=>{const b=e.target.closest('button[data-t]');if(b){TT=b.dataset.t;say('');run(tView)}};
-  $('#lo').onclick=()=>{TD=null;TOKEN='';sessionStorage.removeItem('tk');tLogin()};
+  $('#lo').onclick=()=>run(async()=>{try{await api('teacherLogout')}catch(_){}TD=null;clearSess();say('已登出,其他人可恢復使用。','ok');tLogin()});
   await ({students:tStudents,exams:tExams,scores:tScores,mid:tMid,comps:tComps,settle:tSettle,backup:tBackup})[TT]();
 }
 const box=()=>$('#tb');
@@ -580,6 +635,7 @@ function tBackup(){
     a.href=URL.createObjectURL(new Blob([JSON.stringify(d)],{type:'application/json'}));a.download='907備份_'+new Date().toISOString().slice(0,16).replace(/[-:T]/g,'')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)});
 }
 
+if(TOKEN){startTmr();api('status').then(r=>{if(r.remain==null)clearSess();else{TX=Date.now()+r.remain*1000;startTmr()}}).catch(()=>{})}
 go('pub');
 </script>
 </body>
